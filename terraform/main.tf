@@ -320,6 +320,11 @@ resource "aws_iam_role_policy_attachment" "ecs_task_execution" {
 resource "aws_ecs_cluster" "main" {
   name = "${var.project_name}-cluster"
 
+  setting {
+    name  = "containerInsights"
+    value = "enabled"
+  }
+
   tags = {
     Name = "${var.project_name}-cluster"
   }
@@ -349,6 +354,10 @@ resource "aws_ecs_task_definition" "api" {
         {
           name  = "DATABASE_URL"
           value = "postgresql+psycopg2://${var.db_username}:${var.db_password}@${aws_db_instance.postgres.address}:${aws_db_instance.postgres.port}/${var.db_name}"
+        },
+        {
+          name  = "CACHE_ENABLED"
+          value = tostring(var.cache_enabled)
         }
       ]
     }
@@ -360,7 +369,10 @@ resource "aws_ecs_service" "api" {
   cluster         = aws_ecs_cluster.main.id
   task_definition = aws_ecs_task_definition.api.arn
   desired_count   = 1
-  launch_type     = "FARGATE"
+  lifecycle {
+    ignore_changes = [desired_count]
+  }
+  launch_type = "FARGATE"
 
   network_configuration {
     subnets          = [aws_subnet.private_a.id, aws_subnet.private_b.id]
