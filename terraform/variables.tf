@@ -39,8 +39,3 @@ variable "image_tag" {
   type        = string
   default     = "latest"
 }
-
-variable "github_repo" {
-  description = "GitHub repository in format owner/repo allowed to deploy via OIDC"
-  type        = string
-}
