@@ -47,41 +47,33 @@ jobs:
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
           IMAGE_TAG: ${{ github.sha }}
         run: |
-          CURRENT_SERVICE=$(aws ecs describe-services \
+          CURRENT_TASK_DEF=$(aws ecs describe-services \
             --cluster "$ECS_CLUSTER" \
             --services "$ECS_SERVICE" \
             --query "services[0].taskDefinition" \
             --output text)
 
-          CURRENT_TASK_JSON=$(aws ecs describe-task-definition \
-            --task-definition "$CURRENT_SERVICE" \
-            --query "taskDefinition")
-
           NEW_IMAGE="$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
 
-          NEW_TASK_DEF_JSON=$(echo "$CURRENT_TASK_JSON" | python3 -c '
-import json, sys
-td = json.load(sys.stdin)
-for key in [
-    "taskDefinitionArn",
-    "revision",
-    "status",
-    "requiresAttributes",
-    "compatibilities",
-    "registeredAt",
-    "registeredBy",
-    "deregisteredAt",
-    "enableFaultInjection",
-]:
-    td.pop(key, None)
-for c in td["containerDefinitions"]:
-    if c["name"] == sys.argv[1]:
-        c["image"] = sys.argv[2]
-print(json.dumps(td))
-' "$ECS_CONTAINER_NAME" "$NEW_IMAGE")
+          aws ecs describe-task-definition \
+            --task-definition "$CURRENT_TASK_DEF" \
+            --query "taskDefinition" | jq --arg cname "$ECS_CONTAINER_NAME" --arg img "$NEW_IMAGE" '
+              del(
+                .taskDefinitionArn,
+                .revision,
+                .status,
+                .requiresAttributes,
+                .compatibilities,
+                .registeredAt,
+                .registeredBy,
+                .deregisteredAt,
+                .enableFaultInjection
+              )
+              | .containerDefinitions |= map(if .name == $cname then .image = $img else . end)
+            ' > new-task-def.json
 
           NEW_TASK_ARN=$(aws ecs register-task-definition \
-            --cli-input-json "$NEW_TASK_DEF_JSON" \
+            --cli-input-json file://new-task-def.json \
             --query "taskDefinition.taskDefinitionArn" \
             --output text)
 
